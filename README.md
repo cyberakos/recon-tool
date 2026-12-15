@@ -2,7 +2,11 @@
 
 Cloud-hosted bank vs. ledger reconciliation service (synthetic data only).
 Upload two CSVs, get back missing, duplicate and mismatched transactions, optionally with
-plain-language explanations.
+plain-language explanations (`?explain=true`).
+
+The explanations are **rule-based**: one fixed text per discrepancy type (missing in ledger,
+missing in bank, amount mismatch, duplicate). The service makes **no LLM or other external API
+calls**, so it needs no API key beyond its own and has no usage-based costs outside AWS.
 
 ```
 GitHub Actions ──OIDC──► AWS
@@ -15,12 +19,14 @@ GitHub Actions ──OIDC──► AWS
 
 ## Local
 
-    pip install -e ".[dev]"
-    pytest -q
-    API_KEY=dev uvicorn recon.api:app --reload      # or: docker compose up
-    recon generate --out data --rows 500            # synthetic CSVs
-    curl -H "X-API-Key: dev" -F bank=@data/bank.csv -F ledger=@data/ledger.csv \
-      "http://localhost:8000/reconcile?explain=true"
+```bash
+pip install -e ".[dev]"
+pytest -q
+API_KEY=dev uvicorn recon.api:app --reload      # or: docker compose up
+recon generate --out data --rows 500            # synthetic CSVs
+curl -H "X-API-Key: dev" -F bank=@data/bank.csv -F ledger=@data/ledger.csv \
+  "http://localhost:8000/reconcile?explain=true"
+```
 
 ## Deploy to AWS (one-time setup, about 15 minutes)
 
@@ -28,9 +34,11 @@ GitHub Actions ──OIDC──► AWS
 2. Configure AWS credentials locally (`aws configure`, with a non-root IAM user).
 3. Bootstrap (state bucket + GitHub OIDC role):
 
-       cd infra/bootstrap
-       terraform init
-       terraform apply -var github_repo=YOUR_USER/YOUR_REPO
+   ```bash
+   cd infra/bootstrap
+   terraform init
+   terraform apply -var github_repo=YOUR_USER/YOUR_REPO
+   ```
 
 4. In the GitHub repo, Settings > Secrets and variables > Actions > **Variables**, add:
    `AWS_ROLE_ARN` (from `deploy_role_arn`), `AWS_REGION` (default `eu-central-1`),
@@ -40,9 +48,11 @@ GitHub Actions ──OIDC──► AWS
    pushes it to ECR, applies the infrastructure and smoke-tests `/health`.
 7. Get the URL and key:
 
-       terraform -chdir=infra/main output api_url
-       aws ssm get-parameter --name /recon-tool/api-key --with-decryption \
-         --query Parameter.Value --output text
+   ```bash
+   terraform -chdir=infra/main output api_url
+   aws ssm get-parameter --name /recon-tool/api-key --with-decryption \
+     --query Parameter.Value --output text
+   ```
 
 ## Cost and cleanup
 
