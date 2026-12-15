@@ -1,0 +1,94 @@
+"""FastAPI service: upload bank + ledger CSVs, get a discrepancy report."""
+import hmac
+import io
+import logging
+import os
+import uuid
+from functools import lru_cache
+from typing import Annotated
+
+import pandas as pd
+from fastapi import Depends, FastAPI, File, Header, HTTPException, UploadFile
+
+from . import storage
+from .explain import rule_explanation
+from .reconcile import reconcile, summary
+
+logging.basicConfig(level=logging.INFO, format='{"level":"%(levelname)s","msg":"%(message)s"}')
+log = logging.getLogger("recon.api")
+
+MAX_BYTES = 4 * 1024 * 1024  # stay below the 6 MB Lambda payload limit
+MAX_ROWS_RETURNED = 1000
+
+app = FastAPI(title="recon-tool", version="0.2.0")
+
+
+@lru_cache(maxsize=1)
+def _api_key() -> str | None:
+    """API key from SSM (cloud) or API_KEY env var (local). None disables auth (local only)."""
+    param = os.environ.get("API_KEY_PARAM")
+    if param:
+        import boto3
+
+        resp = boto3.client("ssm").get_parameter(Name=param, WithDecryption=True)
+        return resp["Parameter"]["Value"]
+    return os.environ.get("API_KEY") or None
+
+
+def require_key(x_api_key: str | None = Header(default=None)) -> None:
+    expected = _api_key()
+    if expected is None:
+        return
+    if not x_api_key or not hmac.compare_digest(x_api_key, expected):
+        raise HTTPException(status_code=401, detail="invalid or missing API key")
+
+
+async def _read_csv(upload: UploadFile, name: str) -> pd.DataFrame:
+    raw = await upload.read()
+    if len(raw) > MAX_BYTES:
+        raise HTTPException(status_code=413, detail=f"{name} is larger than 4 MB")
+    try:
+        return pd.read_csv(io.BytesIO(raw), parse_dates=["date"])
+    except Exception as e:
+        raise HTTPException(status_code=422, detail=f"cannot parse {name}: {e}") from e
+
+
+@app.get("/health")
+def health() -> dict:
+    return {"status": "ok"}
+
+
+@app.post("/reconcile", dependencies=[Depends(require_key)])
+async def run_reconcile(
+    bank: Annotated[UploadFile, File()],
+    ledger: Annotated[UploadFile, File()],
+    explain: bool = False,
+) -> dict:
+    bank_df = await _read_csv(bank, "bank")
+    ledger_df = await _read_csv(ledger, "ledger")
+    try:
+        disc = reconcile(bank_df, ledger_df)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
+
+    result = summary(bank_df, disc)
+    items = disc.head(MAX_ROWS_RETURNED).to_dict("records")
+    if explain:
+        for it in items:
+            it["explanation"] = rule_explanation(it["reason"])
+
+    report_id = uuid.uuid4().hex
+    report = {"report_id": report_id, "summary": result, "discrepancies": items}
+    storage.put_report(report_id, report)
+    log.info("reconciled bank_rows=%d discrepancies=%d", result["bank_rows"], len(disc))
+    return report
+
+
+@app.get("/reports/{report_id}", dependencies=[Depends(require_key)])
+def get_report(report_id: str) -> dict:
+    if not report_id.isalnum():
+        raise HTTPException(status_code=400, detail="invalid report id")
+    report = storage.get_report(report_id)
+    if report is None:
+        raise HTTPException(status_code=404, detail="report not found")
+    return report
