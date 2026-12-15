@@ -22,6 +22,17 @@ variable "github_repo" {
   description = "GitHub repository as OWNER/REPO, e.g. akosgrama/recon-tool"
 }
 
+variable "github_repo_id" {
+  type        = string
+  default     = ""
+  description = <<-EOT
+    Optional. Some GitHub accounts send an ID-based OIDC subject, e.g.
+    "repo:cyberakos@47077510/recon-tool@1498377421:environment:production".
+    Set this to the part after "repo:" and before the next colon, e.g.
+    "cyberakos@47077510/recon-tool@1498377421".
+  EOT
+}
+
 provider "aws" {
   region = var.region
 }
@@ -79,10 +90,12 @@ data "aws_iam_policy_document" "trust" {
       variable = "token.actions.githubusercontent.com:sub"
       # A job that uses `environment: production` gets an environment-based subject,
       # not a branch-based one, so both are allowed.
-      values = [
+      values = compact([
         "repo:${var.github_repo}:environment:production",
         "repo:${var.github_repo}:ref:refs/heads/main",
-      ]
+        var.github_repo_id == "" ? "" : "repo:${var.github_repo_id}:environment:production",
+        var.github_repo_id == "" ? "" : "repo:${var.github_repo_id}:ref:refs/heads/main",
+      ])
     }
   }
 }
