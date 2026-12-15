@@ -77,7 +77,12 @@ data "aws_iam_policy_document" "trust" {
     condition {
       test     = "StringEquals"
       variable = "token.actions.githubusercontent.com:sub"
-      values   = ["repo:${var.github_repo}:ref:refs/heads/main"]
+      # A job that uses `environment: production` gets an environment-based subject,
+      # not a branch-based one, so both are allowed.
+      values = [
+        "repo:${var.github_repo}:environment:production",
+        "repo:${var.github_repo}:ref:refs/heads/main",
+      ]
     }
   }
 }
