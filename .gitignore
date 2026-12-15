@@ -6,3 +6,6 @@ data/
 report.csv
 .venv/
 .env
+.terraform/
+*.tfstate
+*.tfstate.*
