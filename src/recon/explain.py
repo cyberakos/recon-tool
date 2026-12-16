@@ -58,7 +58,7 @@ def ai_summary(summary: dict) -> str | None:
     )
     body = {
         "contents": [{"parts": [{"text": prompt}]}],
-        "generationConfig": {"maxOutputTokens": 1024, "temperature": 0.2},
+        "generationConfig": {"maxOutputTokens": 4096, "temperature": 0.2},
     }
     req = urllib.request.Request(
         GEMINI_URL.format(model=model),
@@ -68,8 +68,11 @@ def ai_summary(summary: dict) -> str | None:
     try:
         with urllib.request.urlopen(req, timeout=10) as resp:
             data = json.loads(resp.read())
-        parts = data["candidates"][0]["content"]["parts"]
+        cand = data["candidates"][0]
+        parts = cand.get("content", {}).get("parts", [])
         text = "".join(p.get("text", "") for p in parts).strip()
+        if not text:
+            log.warning("AI summary empty, finishReason=%s", cand.get("finishReason"))
         return text or None
     except Exception:
         log.exception("AI summary failed, returning rule-based explanations only")
