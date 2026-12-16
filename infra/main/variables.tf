@@ -22,5 +22,5 @@ variable "alert_email" {
 
 variable "gemini_model" {
   type    = string
-  default = "gemini-flash-latest"
+  default = "gemini-3.1-flash-lite"
 }
