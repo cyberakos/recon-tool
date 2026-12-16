@@ -139,7 +139,7 @@ const T = {
     bank: "Bankkivonat (CSV)", ledger: "Főkönyv (CSV)",
     format: "Kötelező oszlopok mindkét fájlban: tx_id, date, amount. Legfeljebb 4 MB fájlonként.",
     key: "API kulcs", ai: "AI összegzés kérése",
-    aihint: "Az ingyenes szint napi korlátos. Csak az összesítő számok mennek az AI-nak.",
+    aihint: "Az ingyenes szint napi korlátos. Csak összesített számok (darabszám, összeg) mennek az AI-nak.",
     run: "Összevetés", sample: "Minta adatok betöltése",
     busy: "Feldolgozás…", rows: "Banki tétel", disc: "Eltérés", rate: "Egyezés",
     aititle: "AI összegzés", csv: "Letöltés CSV-ben",
@@ -163,7 +163,7 @@ const T = {
     bank: "Bank statement (CSV)", ledger: "Ledger (CSV)",
     format: "Required columns in both files: tx_id, date, amount. Up to 4 MB per file.",
     key: "API key", ai: "Request an AI summary",
-    aihint: "The free tier has a daily limit. Only the aggregate numbers are sent to the AI.",
+    aihint: "The free tier has a daily limit. Only aggregate figures (counts and totals) are sent to the AI.",
     run: "Reconcile", sample: "Load sample data",
     busy: "Processing…", rows: "Bank rows", disc: "Discrepancies", rate: "Match rate",
     aititle: "AI summary", csv: "Download CSV",
@@ -218,7 +218,7 @@ async function run() {
   fd.append("bank", bank); fd.append("ledger", ledger);
   $("run").disabled = true; $("busy").textContent = tr("busy");
   try {
-    const r = await fetch(`/reconcile?explain=true&ai=${$("ai").checked}`,
+    const r = await fetch(`/reconcile?explain=true&ai=${$("ai").checked}&lang=${lang}`,
                           { method: "POST", headers: { "X-API-Key": key }, body: fd });
     if (!r.ok) {
       let msg = `${tr("f")} ${r.status}`;

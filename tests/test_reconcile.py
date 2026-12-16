@@ -2,7 +2,7 @@ import pandas as pd
 import pytest
 
 from recon.generate import generate
-from recon.reconcile import reconcile, summary
+from recon.reconcile import insights, reconcile, summary
 
 
 def df(rows):
@@ -55,3 +55,13 @@ def test_generated_data_finds_planted_issues():
     reasons = set(out["reason"])
     assert {"Missing in ledger", "Amount mismatch", "Duplicate in ledger", "Missing in bank"} <= reasons
     assert summary(bank, out)["match_rate_pct"] < 100
+
+
+def test_insights_are_aggregates_without_ids():
+    bank = pd.DataFrame({"tx_id": ["TX-SECRET-1", "TX-SECRET-2"], "date": ["2026-11-01"] * 2, "amount": [10.0, 20.0]})
+    ledger = pd.DataFrame({"tx_id": ["TX-SECRET-1", "TX-SECRET-2"], "date": ["2026-11-01"] * 2, "amount": [9.0, 19.0]})
+    out = insights(reconcile(bank, ledger))
+    assert out["Amount mismatch"]["count"] == 2
+    assert out["Amount mismatch"]["distinct_difference_values"] == 1
+    assert out["Amount mismatch"]["total_difference"] == 2.0
+    assert "SECRET" not in str(out)

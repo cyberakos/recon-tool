@@ -14,7 +14,7 @@ from fastapi.responses import HTMLResponse, Response
 from . import storage
 from .explain import ai_summary, rule_explanation
 from .generate import generate
-from .reconcile import reconcile, summary
+from .reconcile import insights, reconcile, summary
 from .web import CSP, INDEX_HTML
 
 logging.basicConfig(level=logging.INFO, format='{"level":"%(levelname)s","msg":"%(message)s"}')
@@ -84,6 +84,7 @@ async def run_reconcile(
     ledger: Annotated[UploadFile, File()],
     explain: bool = False,
     ai: bool = False,
+    lang: str = "en",
 ) -> dict:
     bank_df = await _read_csv(bank, "bank")
     ledger_df = await _read_csv(ledger, "ledger")
@@ -98,7 +99,8 @@ async def run_reconcile(
         for it in items:
             it["explanation"] = rule_explanation(it["reason"])
     if ai:
-        result["ai_summary"] = ai_summary(result)
+        facts = {**result, "value_by_reason": insights(disc)}
+        result["ai_summary"] = ai_summary(facts, "hu" if lang == "hu" else "en")
 
     report_id = uuid.uuid4().hex
     report = {"report_id": report_id, "summary": result, "discrepancies": items}

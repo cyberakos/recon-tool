@@ -79,7 +79,7 @@ def test_sample_data_is_public_and_reconciles(client):
 
 
 def test_ai_summary_only_when_requested(client, monkeypatch):
-    monkeypatch.setattr(api, "ai_summary", lambda s: "short summary")
+    monkeypatch.setattr(api, "ai_summary", lambda s, lang="en": "short summary")
     h = {"X-API-Key": "secret"}
     plain = client.post("/reconcile?explain=true", files=csv_files(), headers=h).json()
     assert "ai_summary" not in plain["summary"]

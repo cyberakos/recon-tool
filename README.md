@@ -8,7 +8,7 @@ There is also a small web UI at `/` (upload, filter, CSV download, HU/EN).
 The per-item explanations are **rule-based**: one fixed text per discrepancy type (missing in
 ledger, missing in bank, amount mismatch, duplicate). With `?ai=true` the response can also
 contain an optional **AI summary** (`ai_summary`) written by Google Gemini. It is off unless you
-add a key (see below), only the aggregate counts are sent (never transactions), and if the call
+add a key (see below), only aggregate figures (counts and totals per discrepancy type, never transactions or ids) are sent, and if the call
 fails the service silently falls back to the rule-based texts.
 
 ```

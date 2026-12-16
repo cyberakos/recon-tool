@@ -47,15 +47,19 @@ def _gemini_key() -> str | None:
     return os.environ.get("GEMINI_API_KEY") or None
 
 
-def ai_summary(summary: dict) -> str | None:
+def ai_summary(summary: dict, lang: str = "en") -> str | None:
     key = _gemini_key()
     if not key:
         return None
     model = os.environ.get("GEMINI_MODEL", "gemini-flash-latest")
+    language = "Hungarian" if lang == "hu" else "English"
     prompt = (
-        "Summarise this bank vs ledger reconciliation result for a finance controller "
-        "in at most 3 short sentences. Use only the numbers given, invent nothing.\n"
-        + json.dumps(summary)
+        "You assist a finance controller reviewing a bank vs ledger reconciliation. "
+        f"Write in {language}, at most 4 short sentences, no markdown. Say which discrepancy "
+        "type has the largest financial impact, point out any pattern visible in the numbers "
+        "(for example identical difference values suggest a systematic cause such as a fee "
+        "or rounding), and suggest what to check first. Use only the numbers given and "
+        "invent nothing. Do not just repeat the counts.\n" + json.dumps(summary)
     )
     body = {
         "contents": [{"parts": [{"text": prompt}]}],
@@ -80,6 +84,8 @@ def ai_summary(summary: dict) -> str | None:
         detail = e.read()[:500].decode("utf-8", "replace")
         log.warning("AI summary HTTP %s model=%s: %s", e.code, model, detail)
         return None
-    except Exception:
+    except Exception as e:
+        # One short line first: multi-line tracebacks are easy to lose in CloudWatch tails.
+        log.warning("AI summary failed: %s: %s", type(e).__name__, e)
         log.exception("AI summary failed, returning rule-based explanations only")
         return None

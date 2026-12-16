@@ -58,3 +58,18 @@ def summary(bank: pd.DataFrame, discrepancies: pd.DataFrame) -> dict:
         "match_rate_pct": round(100 * (1 - len(discrepancies) / total), 2) if total else 0.0,
         "by_reason": discrepancies["reason"].value_counts().to_dict(),
     }
+
+
+def insights(discrepancies: pd.DataFrame) -> dict:
+    """Aggregate figures per reason (no transaction ids) for the optional AI summary."""
+    out: dict = {}
+    for reason, grp in discrepancies.groupby("reason"):
+        diff = grp["difference"]
+        out[reason] = {
+            "count": len(grp),
+            "total_difference": round(float(diff.sum()), 2),
+            "smallest_difference": round(float(diff.min()), 2),
+            "largest_difference": round(float(diff.max()), 2),
+            "distinct_difference_values": int(diff.nunique()),
+        }
+    return out
