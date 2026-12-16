@@ -58,7 +58,7 @@ def ai_summary(summary: dict) -> str | None:
     )
     body = {
         "contents": [{"parts": [{"text": prompt}]}],
-        "generationConfig": {"maxOutputTokens": 4096, "temperature": 0.2},
+        "generationConfig": {"maxOutputTokens": 2048, "temperature": 0.2},
     }
     req = urllib.request.Request(
         GEMINI_URL.format(model=model),
@@ -66,7 +66,7 @@ def ai_summary(summary: dict) -> str | None:
         headers={"x-goog-api-key": key, "content-type": "application/json"},
     )
     try:
-        with urllib.request.urlopen(req, timeout=10) as resp:
+        with urllib.request.urlopen(req, timeout=22) as resp:
             data = json.loads(resp.read())
         cand = data["candidates"][0]
         parts = cand.get("content", {}).get("parts", [])
