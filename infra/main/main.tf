@@ -91,6 +91,7 @@ resource "aws_s3_bucket_lifecycle_configuration" "results" {
 resource "random_password" "api_key" {
   length  = 40
   special = false
+  keepers = { rotate = "2" }
 }
 
 resource "aws_ssm_parameter" "api_key" {

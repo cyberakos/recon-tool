@@ -64,3 +64,21 @@ def test_ai_summary_empty_text_returns_none(monkeypatch):
         explain.urllib.request, "urlopen", lambda req, timeout: FakeResp(json.dumps(payload).encode())
     )
     assert explain.ai_summary({"bank_rows": 1}) is None
+
+
+def test_http_error_is_logged_and_returns_none(monkeypatch, caplog):
+    import io
+    import urllib.error
+
+    monkeypatch.setenv("GEMINI_API_KEY", "k")
+    explain._gemini_key.cache_clear()
+
+    def boom(req, timeout):
+        raise urllib.error.HTTPError(
+            req.full_url, 404, "Not Found", {}, io.BytesIO(b'{"error": "model not found"}')
+        )
+
+    monkeypatch.setattr(explain.urllib.request, "urlopen", boom)
+    with caplog.at_level("WARNING"):
+        assert explain.ai_summary({"bank_rows": 1}) is None
+    assert "HTTP 404" in caplog.text and "model not found" in caplog.text

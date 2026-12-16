@@ -7,6 +7,7 @@ The AI call is best-effort: on any failure the caller simply gets None.
 import json
 import logging
 import os
+import urllib.error
 import urllib.request
 from functools import lru_cache
 
@@ -74,6 +75,11 @@ def ai_summary(summary: dict) -> str | None:
         if not text:
             log.warning("AI summary empty, finishReason=%s", cand.get("finishReason"))
         return text or None
+    except urllib.error.HTTPError as e:
+        # The response body is Google's error message (never contains our key).
+        detail = e.read()[:500].decode("utf-8", "replace")
+        log.warning("AI summary HTTP %s model=%s: %s", e.code, model, detail)
+        return None
     except Exception:
         log.exception("AI summary failed, returning rule-based explanations only")
         return None

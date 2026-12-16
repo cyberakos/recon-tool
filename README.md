@@ -4,9 +4,11 @@ Cloud-hosted bank vs. ledger reconciliation service (synthetic data only).
 Upload two CSVs, get back missing, duplicate and mismatched transactions, optionally with
 plain-language explanations (`?explain=true`).
 
-The explanations are **rule-based**: one fixed text per discrepancy type (missing in ledger,
-missing in bank, amount mismatch, duplicate). The service makes **no LLM or other external API
-calls**, so it needs no API key beyond its own and has no usage-based costs outside AWS.
+The per-item explanations are **rule-based**: one fixed text per discrepancy type (missing in
+ledger, missing in bank, amount mismatch, duplicate). With `?explain=true` the response can also
+contain an optional **AI summary** (`ai_summary`) written by Google Gemini. It is off unless you
+add a key (see below), only the aggregate counts are sent (never transactions), and if the call
+fails the service silently falls back to the rule-based texts.
 
 ```
 GitHub Actions ──OIDC──► AWS
@@ -19,14 +21,12 @@ GitHub Actions ──OIDC──► AWS
 
 ## Local
 
-```bash
-pip install -e ".[dev]"
-pytest -q
-API_KEY=dev uvicorn recon.api:app --reload      # or: docker compose up
-recon generate --out data --rows 500            # synthetic CSVs
-curl -H "X-API-Key: dev" -F bank=@data/bank.csv -F ledger=@data/ledger.csv \
-  "http://localhost:8000/reconcile?explain=true"
-```
+    pip install -e ".[dev]"
+    pytest -q
+    API_KEY=dev uvicorn recon.api:app --reload      # or: docker compose up
+    recon generate --out data --rows 500            # synthetic CSVs
+    curl -H "X-API-Key: dev" -F bank=@data/bank.csv -F ledger=@data/ledger.csv \
+      "http://localhost:8000/reconcile?explain=true"
 
 ## Deploy to AWS (one-time setup, about 15 minutes)
 
@@ -34,11 +34,13 @@ curl -H "X-API-Key: dev" -F bank=@data/bank.csv -F ledger=@data/ledger.csv \
 2. Configure AWS credentials locally (`aws configure`, with a non-root IAM user).
 3. Bootstrap (state bucket + GitHub OIDC role):
 
-   ```bash
-   cd infra/bootstrap
-   terraform init
-   terraform apply -var github_repo=YOUR_USER/YOUR_REPO
-   ```
+       cd infra/bootstrap
+       terraform init
+       terraform apply -var github_repo=YOUR_USER/YOUR_REPO
+
+   If the first deploy fails with `AssumeRoleWithWebIdentity`, your repo may send an ID-based OIDC
+   subject (check it with a temporary debug step) - re-run with
+   `-var github_repo_id=OWNER@OWNER_ID/REPO@REPO_ID`.
 
 4. In the GitHub repo, Settings > Secrets and variables > Actions > **Variables**, add:
    `AWS_ROLE_ARN` (from `deploy_role_arn`), `AWS_REGION` (default `eu-central-1`),
@@ -48,11 +50,34 @@ curl -H "X-API-Key: dev" -F bank=@data/bank.csv -F ledger=@data/ledger.csv \
    pushes it to ECR, applies the infrastructure and smoke-tests `/health`.
 7. Get the URL and key:
 
-   ```bash
-   terraform -chdir=infra/main output api_url
-   aws ssm get-parameter --name /recon-tool/api-key --with-decryption \
-     --query Parameter.Value --output text
-   ```
+       terraform -chdir=infra/main output api_url
+       aws ssm get-parameter --name /recon-tool/api-key --with-decryption \
+         --query Parameter.Value --output text
+
+## Optional: AI summary with Gemini (free tier)
+
+1. Create an API key in Google AI Studio (aistudio.google.com) in a project **without** a linked
+   billing account, so it stays on the free tier. Use **synthetic data only**: on the free tier
+   Google may use the data to improve its products.
+2. Store the key in AWS yourself (it never goes into Terraform or Git):
+
+       aws ssm put-parameter --name /recon-tool/gemini-api-key --type SecureString \
+         --value "YOUR_KEY" --region eu-central-1
+
+3. Set the model ID if needed (`gemini_model` in `infra/main/variables.tf`, copy the exact ID from
+   AI Studio). Deploy as usual. `?explain=true` now includes `ai_summary`.
+
+Design notes:
+
+- Best-effort: the call has a 22 s timeout (API Gateway cuts requests at 30 s). On any failure
+  (timeout, rate limit, bad key) `ai_summary` is `null` and the rule-based explanations are still
+  returned. The error is logged to CloudWatch.
+- Free-tier rate limits are small (a few requests per minute and about 20 per day for the Flash
+  model used here) and change over time; check them in AI Studio under Usage. Every
+  `?explain=true` call uses one request.
+- Newer Gemini models "think" before answering, which counts against the output token limit and
+  adds latency. The request therefore allows 2048 output tokens.
+- To keep demo quota safe, do not publish the API URL or key.
 
 ## Cost and cleanup
 
@@ -67,5 +92,14 @@ then `terraform -chdir=infra/bootstrap destroy`.
 
 ## Results
 
-Add your own numbers after the first deployment, e.g. "500 transactions reconciled in
-X ms, 4 discrepancy types detected, deployed with zero manual steps after merge."
+Live test against the deployed API (synthetic data, `recon generate --rows 500`):
+
+| Metric | Value |
+| --- | --- |
+| Bank rows reconciled | 500 |
+| Discrepancies found | 80 (20 each: missing in ledger, missing in bank, amount mismatch, duplicate in ledger) |
+| Match rate | 84.0 % |
+| Deployment | GitHub Actions (OIDC, no stored AWS keys) applies Terraform after every merge to `main` |
+
+All four planted discrepancy types are detected, and every discrepancy gets a plain-language
+explanation with `?explain=true`.
