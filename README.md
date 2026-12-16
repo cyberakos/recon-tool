@@ -3,9 +3,10 @@
 Cloud-hosted bank vs. ledger reconciliation service (synthetic data only).
 Upload two CSVs, get back missing, duplicate and mismatched transactions, optionally with
 plain-language explanations (`?explain=true`).
+There is also a small web UI at `/` (upload, filter, CSV download, HU/EN).
 
 The per-item explanations are **rule-based**: one fixed text per discrepancy type (missing in
-ledger, missing in bank, amount mismatch, duplicate). With `?explain=true` the response can also
+ledger, missing in bank, amount mismatch, duplicate). With `?ai=true` the response can also
 contain an optional **AI summary** (`ai_summary`) written by Google Gemini. It is off unless you
 add a key (see below), only the aggregate counts are sent (never transactions), and if the call
 fails the service silently falls back to the rule-based texts.
@@ -54,6 +55,14 @@ GitHub Actions ──OIDC──► AWS
        aws ssm get-parameter --name /recon-tool/api-key --with-decryption \
          --query Parameter.Value --output text
 
+## Web UI
+
+Open the API URL in a browser (`/`). Enter the API key, choose the two CSV files (or press
+"Load sample data"), and press Reconcile. Results can be filtered by reason, searched by
+transaction id and downloaded as a CSV that opens in Excel. The page is served by the same
+Lambda, so there is no extra hosting and no CORS setup. It sends the API key only to its own
+origin and renders all data as text (no HTML injection); a strict Content-Security-Policy is set.
+
 ## Optional: AI summary with Gemini (free tier)
 
 1. Create an API key in Google AI Studio (aistudio.google.com) in a project **without** a linked
@@ -65,7 +74,7 @@ GitHub Actions ──OIDC──► AWS
          --value "YOUR_KEY" --region eu-central-1
 
 3. Set the model ID if needed (`gemini_model` in `infra/main/variables.tf`, copy the exact ID from
-   AI Studio). Deploy as usual. `?explain=true` now includes `ai_summary`.
+   AI Studio). Deploy as usual. `?ai=true` now includes `ai_summary`.
 
 Design notes:
 
@@ -74,7 +83,7 @@ Design notes:
   returned. The error is logged to CloudWatch.
 - Free-tier rate limits are small (a few requests per minute and about 20 per day for the Flash
   model used here) and change over time; check them in AI Studio under Usage. Every
-  `?explain=true` call uses one request.
+  `?ai=true` call uses one request.
 - Newer Gemini models "think" before answering, which counts against the output token limit and
   adds latency. The request therefore allows 2048 output tokens.
 - To keep demo quota safe, do not publish the API URL or key.

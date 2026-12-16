@@ -9,10 +9,13 @@ from typing import Annotated
 
 import pandas as pd
 from fastapi import Depends, FastAPI, File, Header, HTTPException, UploadFile
+from fastapi.responses import HTMLResponse, Response
 
 from . import storage
 from .explain import ai_summary, rule_explanation
+from .generate import generate
 from .reconcile import reconcile, summary
+from .web import CSP, INDEX_HTML
 
 logging.basicConfig(level=logging.INFO, format='{"level":"%(levelname)s","msg":"%(message)s"}')
 log = logging.getLogger("recon.api")
@@ -53,6 +56,23 @@ async def _read_csv(upload: UploadFile, name: str) -> pd.DataFrame:
         raise HTTPException(status_code=422, detail=f"cannot parse {name}: {e}") from e
 
 
+@app.get("/", response_class=HTMLResponse, include_in_schema=False)
+def index() -> HTMLResponse:
+    return HTMLResponse(
+        INDEX_HTML,
+        headers={"Content-Security-Policy": CSP, "X-Content-Type-Options": "nosniff"},
+    )
+
+
+@app.get("/sample/{name}.csv", include_in_schema=False)
+def sample(name: str) -> Response:
+    """Public synthetic demo data so anyone can try the UI without preparing files."""
+    if name not in ("bank", "ledger"):
+        raise HTTPException(status_code=404, detail="unknown sample")
+    bank, ledger = generate(200, seed=7)
+    return Response((bank if name == "bank" else ledger).to_csv(index=False), media_type="text/csv")
+
+
 @app.get("/health")
 def health() -> dict:
     return {"status": "ok"}
@@ -63,6 +83,7 @@ async def run_reconcile(
     bank: Annotated[UploadFile, File()],
     ledger: Annotated[UploadFile, File()],
     explain: bool = False,
+    ai: bool = False,
 ) -> dict:
     bank_df = await _read_csv(bank, "bank")
     ledger_df = await _read_csv(ledger, "ledger")
@@ -76,6 +97,7 @@ async def run_reconcile(
     if explain:
         for it in items:
             it["explanation"] = rule_explanation(it["reason"])
+    if ai:
         result["ai_summary"] = ai_summary(result)
 
     report_id = uuid.uuid4().hex
