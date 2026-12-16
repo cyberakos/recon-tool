@@ -1,4 +1,18 @@
-"""Plain-language, rule-based explanation of discrepancies (no external services)."""
+"""Plain-language explanations of discrepancies.
+
+Rule-based by default. If a Gemini API key is configured, an optional short AI summary of
+the aggregated result is added. Only the aggregate counts are sent, never transactions.
+The AI call is best-effort: on any failure the caller simply gets None.
+"""
+import json
+import logging
+import os
+import urllib.request
+from functools import lru_cache
+
+log = logging.getLogger(__name__)
+
+GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 
 RULES = {
     "Missing in ledger": "The bank booked this transaction but the ledger has no entry. "
@@ -14,3 +28,49 @@ RULES = {
 
 def rule_explanation(reason: str) -> str:
     return RULES.get(reason, "Unclassified discrepancy; manual review needed.")
+
+
+@lru_cache(maxsize=1)
+def _gemini_key() -> str | None:
+    """Key from SSM (cloud) or GEMINI_API_KEY (local). None disables the AI summary."""
+    param = os.environ.get("GEMINI_API_KEY_PARAM")
+    if param:
+        try:
+            import boto3
+
+            resp = boto3.client("ssm").get_parameter(Name=param, WithDecryption=True)
+            return resp["Parameter"]["Value"]
+        except Exception:
+            log.warning("Gemini key not available in SSM, AI summary disabled", exc_info=True)
+            return None
+    return os.environ.get("GEMINI_API_KEY") or None
+
+
+def ai_summary(summary: dict) -> str | None:
+    key = _gemini_key()
+    if not key:
+        return None
+    model = os.environ.get("GEMINI_MODEL", "gemini-flash-latest")
+    prompt = (
+        "Summarise this bank vs ledger reconciliation result for a finance controller "
+        "in at most 3 short sentences. Use only the numbers given, invent nothing.\n"
+        + json.dumps(summary)
+    )
+    body = {
+        "contents": [{"parts": [{"text": prompt}]}],
+        "generationConfig": {"maxOutputTokens": 1024, "temperature": 0.2},
+    }
+    req = urllib.request.Request(
+        GEMINI_URL.format(model=model),
+        data=json.dumps(body).encode(),
+        headers={"x-goog-api-key": key, "content-type": "application/json"},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            data = json.loads(resp.read())
+        parts = data["candidates"][0]["content"]["parts"]
+        text = "".join(p.get("text", "") for p in parts).strip()
+        return text or None
+    except Exception:
+        log.exception("AI summary failed, returning rule-based explanations only")
+        return None

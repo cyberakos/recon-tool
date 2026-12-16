@@ -11,7 +11,7 @@ import pandas as pd
 from fastapi import Depends, FastAPI, File, Header, HTTPException, UploadFile
 
 from . import storage
-from .explain import rule_explanation
+from .explain import ai_summary, rule_explanation
 from .reconcile import reconcile, summary
 
 logging.basicConfig(level=logging.INFO, format='{"level":"%(levelname)s","msg":"%(message)s"}')
@@ -76,6 +76,7 @@ async def run_reconcile(
     if explain:
         for it in items:
             it["explanation"] = rule_explanation(it["reason"])
+        result["ai_summary"] = ai_summary(result)
 
     report_id = uuid.uuid4().hex
     report = {"report_id": report_id, "summary": result, "discrepancies": items}

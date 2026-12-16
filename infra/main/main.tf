@@ -126,8 +126,11 @@ data "aws_iam_policy_document" "lambda_access" {
     resources = ["${aws_s3_bucket.results.arn}/reports/*"]
   }
   statement {
-    actions   = ["ssm:GetParameter"]
-    resources = [aws_ssm_parameter.api_key.arn]
+    actions = ["ssm:GetParameter"]
+    resources = [
+      aws_ssm_parameter.api_key.arn,
+      "arn:aws:ssm:${var.region}:${data.aws_caller_identity.current.account_id}:parameter/${local.name}/gemini-api-key",
+    ]
   }
 }
 
@@ -152,8 +155,10 @@ resource "aws_lambda_function" "app" {
 
   environment {
     variables = {
-      RESULTS_BUCKET    = aws_s3_bucket.results.bucket
-      API_KEY_PARAM     = aws_ssm_parameter.api_key.name
+      RESULTS_BUCKET       = aws_s3_bucket.results.bucket
+      API_KEY_PARAM        = aws_ssm_parameter.api_key.name
+      GEMINI_API_KEY_PARAM = "/${local.name}/gemini-api-key"
+      GEMINI_MODEL         = var.gemini_model
     }
   }
 

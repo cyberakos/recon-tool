@@ -19,3 +19,8 @@ variable "alert_email" {
   default     = ""
   description = "Optional e-mail for CloudWatch alarm notifications"
 }
+
+variable "gemini_model" {
+  type    = string
+  default = "gemini-flash-latest"
+}
